@@ -1,0 +1,275 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>TNC dashboard</title>
+<style>
+:root{color-scheme:light dark;--bg:#eef0f2;--card:#fff;--ink:#14161a;--mute:#646a73;--line:#dde0e4;--acc:#ff4f00;--ok:#1f9d55;--warn:#d97706;--bad:#d92d20;--blue:#2563eb}
+@media(prefers-color-scheme:dark){:root{--bg:#121417;--card:#1b1e22;--ink:#e9eaec;--mute:#9aa0a8;--line:#2c3036}}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
+main{max-width:760px;margin:0 auto;padding:14px 14px 40px}
+header{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:8px 16px;margin:4px 2px 14px}
+h1{font-size:22px;font-weight:600;margin:0;line-height:1.2;overflow-wrap:anywhere}
+h2{font-size:15px;font-weight:600;margin:0 0 10px;color:var(--mute)}
+.sub{color:var(--mute);font-size:14px}
+.chips{display:flex;flex-wrap:wrap;gap:6px}
+.chip{display:inline-flex;align-items:center;gap:6px;padding:4px 10px;border-radius:99px;background:var(--card);border:1px solid var(--line);font-size:13px;white-space:nowrap}
+.dot{width:9px;height:9px;border-radius:50%;background:var(--line)}
+.on .dot{background:var(--ok)}.tx.on .dot{background:var(--bad)}.dcd.on .dot{background:var(--warn)}
+.card{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:16px;margin-bottom:12px}
+.big{display:flex;align-items:baseline;gap:10px;flex-wrap:wrap}
+.big b{font-size:44px;line-height:1;font-weight:600;font-variant-numeric:tabular-nums}
+.hint{font-size:14px;color:var(--mute)}
+.hint.good{color:var(--ok)}.hint.warn{color:var(--warn)}.hint.bad{color:var(--bad)}
+.meter{position:relative;height:22px;border-radius:6px;background:var(--bg);margin:12px 0 4px;overflow:hidden;border:1px solid var(--line)}
+.meter .band{position:absolute;top:0;bottom:0;left:60%;width:10%;background:rgba(31,157,85,.18);border-left:1px dashed var(--ok);border-right:1px dashed var(--ok)}
+.meter .fill{position:absolute;top:0;bottom:0;left:0;width:0;background:var(--blue);transition:width .25s}
+.meter.clip .fill{background:var(--bad)}
+.scale{display:flex;justify-content:space-between;font-size:11px;color:var(--mute)}
+canvas{display:block;width:100%;height:70px;margin-top:10px}
+.stats{display:grid;grid-template-columns:repeat(auto-fit,minmax(140px,1fr));gap:10px;margin-top:14px}
+.stat{background:var(--bg);border-radius:8px;padding:8px 10px}
+.stat span{display:block;font-size:12px;color:var(--mute)}
+.stat b{font-size:18px;font-weight:600;font-variant-numeric:tabular-nums;white-space:nowrap}
+ul{list-style:none;margin:0;padding:0;max-height:320px;overflow-y:auto}
+li{display:grid;grid-template-columns:auto 1fr auto;gap:8px;padding:7px 0;border-top:1px solid var(--line);font-size:14px;align-items:start}
+li:first-child{border-top:0}
+li code{font:13px/1.4 ui-monospace,Menlo,Consolas,monospace;overflow-wrap:anywhere}
+.d{font-size:11px;font-weight:700;padding:1px 6px;border-radius:4px;background:var(--bg)}
+.d.T{background:var(--acc);color:#fff}
+.age{color:var(--mute);font-size:12px;white-space:nowrap}
+.empty{color:var(--mute);font-size:14px}
+form{display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:12px 14px}
+label{display:block;font-size:13px;color:var(--mute)}
+input,select{display:block;width:100%;margin-top:4px;font:inherit;font-size:16px;padding:9px 10px;min-height:44px;border-radius:8px;border:1px solid var(--line);background:var(--bg);color:var(--ink)}
+input:focus,select:focus,button:focus-visible{outline:2px solid var(--acc);outline-offset:1px}
+.row{display:flex;flex-wrap:wrap;gap:8px;align-items:end}
+.row>*{flex:1 1 140px}
+button{font:inherit;font-size:15px;font-weight:600;min-height:44px;padding:0 16px;border-radius:8px;border:1px solid var(--line);background:var(--bg);color:var(--ink);cursor:pointer}
+button.pri{background:var(--ink);color:var(--card);border-color:var(--ink)}
+button.danger{color:var(--bad)}
+button:disabled{opacity:.5}
+.full{grid-column:1/-1}
+.msg{font-size:14px;min-height:1.5em;margin-top:8px}
+.msg.ok{color:var(--ok)}.msg.err{color:var(--bad)}
+#off{display:none;background:var(--bad);color:#fff;border-radius:8px;padding:8px 12px;margin-bottom:12px;font-size:14px}
+footer{text-align:center;color:var(--mute);font-size:12px;margin-top:20px}
+</style>
+</head>
+<body>
+<main>
+  <div id="off">Lost contact with the TNC. Check that this device is still on its Wi-Fi.</div>
+  <header>
+    <div><h1 id="name">TNC</h1><div class="sub"><span id="call">-</span> · up <span id="up">-</span></div></div>
+    <div class="chips">
+      <span class="chip" id="c-app"><i class="dot"></i><span id="t-app">App: waiting</span></span>
+      <span class="chip dcd" id="c-dcd"><i class="dot"></i>Signal</span>
+      <span class="chip tx" id="c-tx"><i class="dot"></i>TX</span>
+    </div>
+  </header>
+
+  <section class="card">
+    <h2>Receive audio</h2>
+    <div class="big"><b id="lvl">-</b><span class="hint" id="lvlhint">waiting for data</span></div>
+    <div class="meter" id="meter"><div class="band"></div><div class="fill" id="fill"></div></div>
+    <div class="scale"><span>0%</span><span>target 60-70% on packets</span><span>100%</span></div>
+    <canvas id="hist" aria-label="Level over the last minute"></canvas>
+    <div class="stats">
+      <div class="stat"><span>Bias voltage</span><b id="bias">-</b></div>
+      <div class="stat"><span>Audio peak-to-peak</span><b id="pp">-</b></div>
+      <div class="stat"><span>Min / max at the pin</span><b id="mm">-</b></div>
+      <div class="stat"><span>Sample rate</span><b id="rate">-</b></div>
+      <div class="stat"><span>Packets heard / sent</span><b id="cnt">-</b></div>
+    </div>
+    <div class="hint" id="biashint" style="margin-top:8px"></div>
+  </section>
+
+  <section class="card">
+    <h2>Bluetooth</h2>
+    <div class="big" style="gap:8px"><b id="bstate" style="font-size:20px">-</b></div>
+    <div class="hint" id="bhint"></div>
+    <div class="stats">
+      <div class="stat"><span>Packets sent to app</span><b id="bsent">-</b></div>
+      <div class="stat"><span>Send errors</span><b id="berr">-</b></div>
+      <div class="stat"><span>From app (frames / bytes)</span><b id="bin">-</b></div>
+      <div class="stat"><span>MTU · paired</span><b id="bmtu">-</b></div>
+    </div>
+  </section>
+
+  <section class="card">
+    <h2>Packets</h2>
+    <ul id="pk"><li class="empty">Nothing heard yet.</li></ul>
+  </section>
+
+  <section class="card">
+    <h2>Transmit test</h2>
+    <div class="row">
+      <label>Tone<select id="tmode"><option value="a">Alternating</option><option value="m">1200 Hz</option><option value="s">2200 Hz</option></select></label>
+      <label>Seconds<input id="tsec" type="number" min="1" max="10" value="5" inputmode="numeric"></label>
+      <button id="btone" type="button">Send tone</button>
+      <button id="bbeacon" type="button">Send beacon</button>
+    </div>
+    <div class="msg" id="tmsg"></div>
+  </section>
+
+  <section class="card">
+    <h2>Settings</h2>
+    <form id="f" autocomplete="off">
+      <label class="full">Bluetooth / Wi-Fi name<input name="name" id="s-name" maxlength="20" placeholder="automatic"></label>
+      <label>Callsign<input name="call" id="s-call" maxlength="9" autocapitalize="characters" placeholder="N0CALL-7"></label>
+      <label>TX level (%)<input name="txlevel" id="s-txlevel" type="number" min="0" max="100" inputmode="numeric"></label>
+      <label>TX delay (×10 ms)<input name="txdelay" id="s-txdelay" type="number" min="1" max="255" inputmode="numeric"></label>
+      <label>Persist (0-255)<input name="persist" id="s-persist" type="number" min="0" max="255" inputmode="numeric"></label>
+      <label>Slot time (×10 ms)<input name="slottime" id="s-slottime" type="number" min="0" max="255" inputmode="numeric"></label>
+      <label>TX tail (×10 ms)<input name="txtail" id="s-txtail" type="number" min="0" max="255" inputmode="numeric"></label>
+      <label class="full">New Wi-Fi password (leave blank to keep)<input name="wifipass" type="password" minlength="8" maxlength="23"></label>
+      <div class="full row"><button class="pri" type="submit">Save settings</button><button type="button" id="breload">Discard changes</button></div>
+    </form>
+    <div class="msg" id="smsg"></div>
+  </section>
+
+  <section class="card">
+    <h2>System</h2>
+    <div class="row">
+      <button type="button" id="breboot">Restart TNC</button>
+      <button type="button" id="bforget">Forget paired phones</button>
+      <button type="button" class="danger" id="bwifi">Turn Wi-Fi off</button>
+    </div>
+    <div class="msg" id="ymsg"></div>
+  </section>
+  <footer>ESP32-C3 BLE KISS TNC <span id="fw"></span></footer>
+</main>
+<script>
+{
+const $ = id => document.getElementById(id);
+const hist = [];
+let loaded = false, fails = 0, armed = null;
+
+function txt(el, s){ if (el.textContent !== s) el.textContent = s; }
+function dur(s){ const h = Math.floor(s/3600), m = Math.floor(s%3600/60); return h ? h+'h '+m+'m' : m ? m+'m '+(s%60)+'s' : s+'s'; }
+function ago(s){ return s < 60 ? s+'s ago' : s < 3600 ? Math.floor(s/60)+'m ago' : Math.floor(s/3600)+'h ago'; }
+function chip(id, on){ $(id).classList.toggle('on', on); }
+
+function drawHist(){
+  const c = $('hist'), w = c.clientWidth, h = c.clientHeight, r = window.devicePixelRatio || 1;
+  if (c.width !== w*r){ c.width = w*r; c.height = h*r; }
+  const g = c.getContext('2d'); g.setTransform(r,0,0,r,0,0); g.clearRect(0,0,w,h);
+  const st = getComputedStyle(document.documentElement);
+  g.fillStyle = 'rgba(31,157,85,.15)'; g.fillRect(0, h*(1-.7), w, h*.1);
+  g.strokeStyle = st.getPropertyValue('--blue'); g.lineWidth = 1.5; g.beginPath();
+  const n = 120;
+  hist.forEach((v,i) => { const x = w - (hist.length-1-i)*(w/(n-1)), y = h - v/100*h; i ? g.lineTo(x,y) : g.moveTo(x,y); });
+  g.stroke();
+}
+
+function render(d){
+  txt($('name'), d.name); document.title = d.name + ' dashboard';
+  txt($('call'), d.call === 'NOCALL' ? 'callsign not set' : d.call);
+  txt($('up'), dur(d.up)); txt($('fw'), 'v'+d.fw);
+  const b = d.ble;
+  chip('c-app', b.link && b.sub);
+  txt($('t-app'), b.link ? (b.sub ? 'App ready' : 'Phone linked') : 'App: waiting');
+  txt($('bstate'), b.link ? (b.sub ? 'App connected and listening' : 'Phone connected, app not listening') : 'Waiting for a phone');
+  const bh2 = $('bhint');
+  if (b.link && !b.sub) { bh2.className = 'hint warn'; txt(bh2, 'The app has not switched on notifications. Packets are still sent, but the app may ignore them. Try disconnecting and reconnecting in the app.'); }
+  else if (b.err) { bh2.className = 'hint warn'; txt(bh2, 'Some packets could not be sent (last code ' + b.rc + ').'); }
+  else { bh2.className = 'hint'; txt(bh2, b.link ? '' : 'Connect from inside your APRS app.'); }
+  txt($('bsent'), String(b.sent)); txt($('berr'), String(b.err));
+  txt($('bin'), b.inf + ' / ' + b.inb); txt($('bmtu'), b.mtu + ' · ' + (b.enc ? 'yes' : 'no'));
+  chip('c-dcd', d.dcd); chip('c-tx', d.tx);
+  txt($('lvl'), d.lvl + '%');
+  $('fill').style.width = Math.min(100, d.lvl) + '%';
+  $('meter').classList.toggle('clip', d.clip);
+  const lh = $('lvlhint');
+  let cls = 'hint', msg;
+  if (d.clip) { cls += ' bad'; msg = 'Clipping: turn the radio volume down'; }
+  else if (!d.dcd) { msg = d.lvl < 5 ? 'Quiet: no audio, or the volume is very low' : 'Noise only (no packet right now)'; }
+  else if (d.lvl < 35) { cls += ' warn'; msg = 'Packet audio is weak: turn the volume up'; }
+  else if (d.lvl > 85) { cls += ' warn'; msg = 'Packet audio is hot: turn the volume down a little'; }
+  else { cls += ' good'; msg = 'Packet audio level is good'; }
+  lh.className = cls; txt(lh, msg);
+  txt($('bias'), (d.bias_mv/1000).toFixed(2) + ' V');
+  txt($('pp'), d.pp_mv + ' mV');
+  txt($('mm'), (d.min_mv/1000).toFixed(2) + ' / ' + (d.max_mv/1000).toFixed(2) + ' V');
+  txt($('rate'), d.rate ? Number(d.rate).toFixed(1) + ' Hz' : 'measuring');
+  txt($('cnt'), d.rx + ' / ' + d.txn);
+  const bh = $('biashint');
+  if (d.bias_mv < 900 || d.bias_mv > 1450) { bh.className = 'hint bad'; txt(bh, 'Bias should be about 1.1-1.2 V. Check R2 (to 3V3) and R3 (to GND) on GPIO3.'); }
+  else { bh.className = 'hint'; txt(bh, ''); }
+  hist.push(d.lvl); if (hist.length > 120) hist.shift(); drawHist();
+
+  const ul = $('pk');
+  if (!d.pk.length) { if (!ul.querySelector('.empty')) ul.innerHTML = '<li class="empty">Nothing heard yet.</li>'; }
+  else {
+    ul.replaceChildren(...d.pk.map(p => {
+      const li = document.createElement('li');
+      const b = document.createElement('span'); b.className = 'd ' + p.d; b.textContent = p.d === 'T' ? 'TX' : 'RX';
+      const c = document.createElement('code'); c.textContent = p.s;
+      const a = document.createElement('span'); a.className = 'age'; a.textContent = ago(p.age);
+      li.append(b, c, a); return li;
+    }));
+  }
+  if (!loaded) fillForm(d);
+}
+
+function fillForm(d){
+  $('s-name').value = d.autoname ? '' : d.name;
+  $('s-name').placeholder = d.autoname ? d.name + ' (automatic)' : 'automatic';
+  $('s-call').value = d.call === 'NOCALL' ? '' : d.call;
+  for (const k of ['txlevel','txdelay','persist','slottime','txtail']) $('s-'+k).value = d.set[k];
+  loaded = true;
+}
+
+async function poll(){
+  try {
+    const r = await fetch('/api/status', {cache:'no-store'});
+    const d = await r.json();
+    fails = 0; $('off').style.display = 'none';
+    render(d);
+  } catch(e) {
+    if (++fails > 2) $('off').style.display = 'block';
+  }
+  setTimeout(poll, 700);
+}
+
+async function post(url, data, msgEl){
+  const m = $(msgEl);
+  m.className = 'msg'; m.textContent = 'Working...';
+  try {
+    const r = await fetch(url, {method:'POST', headers:{'Content-Type':'application/x-www-form-urlencoded'}, body:new URLSearchParams(data).toString()});
+    const j = await r.json();
+    m.className = 'msg ' + (j.ok ? 'ok' : 'err'); m.textContent = j.msg;
+    return j.ok;
+  } catch(e) { m.className = 'msg err'; m.textContent = 'No answer from the TNC.'; return false; }
+}
+
+$('f').addEventListener('submit', async e => {
+  e.preventDefault();
+  const fd = Object.fromEntries(new FormData($('f')));
+  if (await post('/api/settings', fd, 'smsg')) { loaded = false; $('f').wifipass.value = ''; }
+});
+$('breload').addEventListener('click', () => { loaded = false; $('smsg').textContent = ''; });
+$('btone').addEventListener('click', () => post('/api/action', {do:'tone', mode:$('tmode').value, sec:$('tsec').value}, 'tmsg'));
+$('bbeacon').addEventListener('click', () => post('/api/action', {do:'beacon'}, 'tmsg'));
+
+// two-step confirm for actions that drop the connection
+function armed2(btn, label, action, msg){
+  btn.addEventListener('click', () => {
+    if (armed === btn) { armed = null; btn.textContent = label; post('/api/action', {do:action}, 'ymsg'); return; }
+    armed = btn; btn.textContent = 'Tap again to confirm';
+    $('ymsg').className = 'msg'; $('ymsg').textContent = msg;
+    setTimeout(() => { if (armed === btn) { armed = null; btn.textContent = label; $('ymsg').textContent = ''; } }, 4000);
+  });
+}
+armed2($('breboot'), 'Restart TNC', 'reboot', 'This page will lose contact for a few seconds.');
+armed2($('bforget'), 'Forget paired phones', 'forget', 'Deletes the pairing on the TNC. Remove it on the phone too, then pair again.');
+armed2($('bwifi'), 'Turn Wi-Fi off', 'wifioff', 'To turn it back on later, hold the BOOT button for 2 seconds.');
+
+window.addEventListener('resize', drawHist);
+poll();
+}
+</script>
+</body>
+</html>
